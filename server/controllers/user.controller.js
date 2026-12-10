@@ -1,31 +1,54 @@
+const bcrypt = require("bcryptjs")
 const { User } = require("../models")
+
+const BCRYPT_ROUNDS = 12
+const PUBLIC_FIELDS = 'username firstName lastName email profilePicture bio location specialty role'
+// Fields a user may set themselves. Role and password are handled separately.
+const EDITABLE_FIELDS = ['username', 'firstName', 'lastName', 'bio', 'location', 'specialty']
+
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]))
+const isHash = (value) => typeof value === 'string' && /^\$2[aby]\$\d{2}\$/.test(value)
 
 const saveUser = async (req, res) => {
     try {
-        const imageUrl = req.file.path;
+        const { email, password } = req.body;
+        if (!email || !password || password.length < 8) {
+            return res.status(400).json({ message: 'Email and a password of at least 8 characters are required.' });
+        }
+        if (await User.exists({ email })) {
+            return res.status(409).json({ message: 'An account with this email already exists.' });
+        }
         const user = new User({
-            ...req.body,
-            profilePicture: imageUrl, // Add the imageUrl to the user document
+            ...pick(req.body, EDITABLE_FIELDS),
+            email,
+            password: await bcrypt.hash(password, BCRYPT_ROUNDS),
+            profilePicture: req.file.path,
         });
         const result = await user.save();
-        // Send a 201 Created status code and the saved user object
-        res.status(201).json(result);
+        res.status(201).json(pick(result.toObject(), ['_id', ...PUBLIC_FIELDS.split(' ')]));
     } catch (error) {
-        // Send a 500 Internal Server Error status code if an error occurs
-        res.status(500).json({ message: error.message });
+        console.error('saveUser failed', error);
+        res.status(500).json({ message: 'Could not create the account.' });
     }
 }
 
 const verifyUser = async (req, res) => {
-    // Find user by email
-    const user = await User.findOne({ email: req.body.email });
-    if (!user) {
-        return res.status(400).send('Invalid email.');
+    const { email, password } = req.body;
+    const user = email && password ? await User.findOne({ email }) : null;
+
+    let valid = false;
+    if (user && isHash(user.password)) {
+        valid = await bcrypt.compare(password, user.password);
+    } else if (user && user.password === password) {
+        // Account created before passwords were hashed: accept once, then store the hash.
+        valid = true;
+        user.password = await bcrypt.hash(password, BCRYPT_ROUNDS);
+        await user.save();
     }
 
-    // Check password
-    if (req.body.password !== user.password) {
-        return res.status(400).send('Invalid password.');
+    // One message for both cases, so the form can't be used to find which emails have accounts.
+    if (!valid) {
+        return res.status(400).send('Invalid email or password.');
     }
 
     res.send({ message: 'Logged in successfully.', userId: user._id });
@@ -38,7 +61,7 @@ const getUserProfile = async (req, res) => {
 
 const updateUserProfile = async (req, res) => {
     const userId = req.query.id;
-    const updatedData = req.body;
+    const updatedData = pick(req.body, EDITABLE_FIELDS);
 
     // If a new profile picture was uploaded
     if (req.file) {
