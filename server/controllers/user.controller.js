@@ -72,7 +72,7 @@ const updateUserProfile = async (req, res) => {
         const updatedUser = await User.findByIdAndUpdate(
             userId, 
             updatedData, 
-            { new: true, select: 'firstName lastName email profilePicture bio location specialty' }
+            { returnDocument: 'after', select: 'firstName lastName email profilePicture bio location specialty' }
         ).exec();
         
         if (!updatedUser) {
