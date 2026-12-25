@@ -37,7 +37,7 @@ const editProject = async (req, res) => {
     }
 
     try {
-        const updatedProject = await Portfolio.findByIdAndUpdate(projectId, updatedData, { new: true }).exec();
+        const updatedProject = await Portfolio.findByIdAndUpdate(projectId, updatedData, { returnDocument: 'after' }).exec();
         if (!updatedProject) {
             return res.status(400).send({ message: "Project not found" });
         }
